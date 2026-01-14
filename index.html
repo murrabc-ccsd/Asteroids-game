@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Asteroids Retro</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            overflow: hidden;
+            font-family: 'Courier New', Courier, monospace;
+            touch-action: none; /* Prevent default touch actions like scrolling */
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .score-board {
+            color: #fff;
+            font-size: 24px;
+            padding: 20px;
+            text-shadow: 0 0 5px #fff;
+        }
+
+        #start-screen, #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #fff;
+            pointer-events: auto;
+            z-index: 10;
+        }
+
+        h1 {
+            font-size: 60px;
+            margin-bottom: 10px;
+            letter-spacing: 5px;
+            text-shadow: 2px 2px 0px #fff;
+            text-transform: uppercase;
+            text-align: center;
+        }
+
+        p {
+            font-size: 18px;
+            margin-bottom: 30px;
+            text-align: center;
+            max-width: 80%;
+            line-height: 1.5;
+        }
+
+        button {
+            background: transparent;
+            color: #fff;
+            border: 2px solid #fff;
+            padding: 15px 40px;
+            font-size: 20px;
+            font-family: 'Courier New', Courier, monospace;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            font-weight: bold;
+        }
+
+        button:hover {
+            background: #fff;
+            color: #000;
+            box-shadow: 0 0 15px #fff;
+        }
+
+        /* Mobile Controls */
+        #mobile-controls {
+            position: absolute;
+            bottom: 20px;
+            left: 0;
+            width: 100%;
+            height: 150px;
+            pointer-events: none;
+            display: none; /* Hidden by default, shown via JS if touch detected */
+            justify-content: space-between;
+            padding: 0 20px;
+            box-sizing: border-box;
+        }
+
+        .control-group {
+            display: flex;
+            gap: 15px;
+            pointer-events: auto;
+            align-items: flex-end;
+        }
+
+        .touch-btn {
+            width: 60px;
+            height: 60px;
+            border: 2px solid rgba(255, 255, 255, 0.5);
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.1);
+            color: rgba(255, 255, 255, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 24px;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .touch-btn:active {
+            background: rgba(255, 255, 255, 0.4);
+            border-color: #fff;
+        }
+
+        .touch-btn.fire-btn {
+            width: 80px;
+            height: 80px;
+            border-color: rgba(255, 100, 100, 0.7);
+            color: rgba(255, 100, 100, 0.9);
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-layer">
+        <div class="score-board">SCORE: <span id="score">0</span></div>
+        
+        <div id="mobile-controls">
+            <div class="control-group">
+                <div class="touch-btn" id="btn-left">←</div>
+                <div class="touch-btn" id="btn-right">→</div>
+            </div>
+            <div class="control-group">
+                <div class="touch-btn" id="btn-thrust">▲</div>
+                <div class="touch-btn fire-btn" id="btn-fire">●</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="start-screen">
+        <h1>ASTEROIDS</h1>
+        <p>Use <strong>Arrow Keys</strong> to Rotate & Thrust<br><strong>Space</strong> to Shoot</p>
+        <button id="start-btn">INSERT COIN</button>
+    </div>
+
+    <div id="game-over-screen" class="hidden">
+        <h1>GAME OVER</h1>
+        <p>Final Score: <span id="final-score">0</span></p>
+        <button id="restart-btn">PLAY AGAIN</button>
+    </div>
+
+<script>
+    /**
+     * Game Configuration & State
+     */
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // Game constants
+    const FPS = 60;
+    const FRICTION = 0.7; 
+    const SHIP_SIZE = 30; 
+    const SHIP_THRUST = 5; 
+    const TURN_SPEED = 360; 
+    const ROID_NUM = 3; 
+    const ROID_SIZE = 100; 
+    const ROID_SPD = 50; 
+    const ROID_VERT = 10; 
+    const ROID_JAG = 0.4; 
+    const LASER_MAX = 10; 
+    const LASER_SPD = 500; 
+    const LASER_DIST = 0.6; 
+    const LASER_EXPLODE_DUR = 0.1; 
+    const SHIP_EXPLODE_DUR = 0.3;
+    const SHIP_INV_DUR = 3; 
+    const SHIP_BLINK_DUR = 0.1;
+
+    // Game variables
+    let level, lives, roids, score, scoreHigh, ship, text, textAlpha;
+    let isTouchDevice = false;
+    let animationId;
+    
+    // UI Elements
+    const scoreEl = document.getElementById('score');
+    const finalScoreEl = document.getElementById('final-score');
+    const startScreen = document.getElementById('start-screen');
+    const gameOverScreen = document.getElementById('game-over-screen');
+    const startBtn = document.getElementById('start-btn');
+    const restartBtn = document.getElementById('restart-btn');
+    const mobileControls = document.getElementById('mobile-controls');
+
+    /**
+     * Setup & Event Listeners
+     */
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    const input = {
+        left: false,
+        right: false,
+        thrust: false
+    };
+
+    document.addEventListener('keydown', keyDown);
+    document.addEventListener('keyup', keyUp);
+
+    function keyDown(ev) {
+        if(startScreen.classList.contains('hidden') && gameOverScreen.classList.contains('hidden')) {
+            if (!ship.dead) {
+                switch(ev.keyCode) {
+                    case 32: shootLaser(); break; // Space bar
+                    case 37: input.left = true; break; // Left
+                    case 38: input.thrust = true; break; // Up
+                    case 39: input.right = true; break; // Right
+                }
+            }
+        }
+    }
+
+    function keyUp(ev) {
+        if (!ship.dead) {
+            switch(ev.keyCode) {
+                case 37: input.left = false; break;
+                case 38: input.thrust = false; break;
+                case 39: input.right = false; break;
+            }
+        }
+    }
+
+    function setupTouchControls() {
+        isTouchDevice = true;
+        mobileControls.style.display = 'flex';
+
+        const btnLeft = document.getElementById('btn-left');
+        const btnRight = document.getElementById('btn-right');
+        const btnThrust = document.getElementById('btn-thrust');
+        const btnFire = document.getElementById('btn-fire');
+
+        const addTouch = (elem, actionStart, actionEnd) => {
+            elem.addEventListener('touchstart', (e) => { e.preventDefault(); actionStart(); }, {passive: false});
+            elem.addEventListener('touchend', (e) => { e.preventDefault(); actionEnd(); }, {passive: false});
+            elem.addEventListener('mousedown', (e) => { e.preventDefault(); actionStart(); });
+            elem.addEventListener('mouseup', (e) => { e.preventDefault(); actionEnd(); });
+            elem.addEventListener('mouseleave', (e) => { e.preventDefault(); actionEnd(); });
+        };
+
+        addTouch(btnLeft, () => input.left = true, () => input.left = false);
+        addTouch(btnRight, () => input.right = true, () => input.right = false);
+        addTouch(btnThrust, () => input.thrust = true, () => input.thrust = false);
+        
+        btnFire.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if(startScreen.classList.contains('hidden') && gameOverScreen.classList.contains('hidden')) {
+                shootLaser();
+            }
+        }, {passive: false});
+        
+        btnFire.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            if(startScreen.classList.contains('hidden') && gameOverScreen.classList.contains('hidden')) {
+                shootLaser();
+            }
+        });
+    }
+
+    window.addEventListener('touchstart', function onFirstTouch() {
+        setupTouchControls();
+        window.removeEventListener('touchstart', onFirstTouch, false);
+    }, false);
+
+    startBtn.addEventListener('click', () => {
+        startScreen.classList.add('hidden');
+        newGame();
+    });
+
+    restartBtn.addEventListener('click', () => {
+        gameOverScreen.classList.add('hidden');
+        newGame();
+    });
+
+    /**
+     * Game Logic
+     */
+
+    function newGame() {
+        level = 0;
+        score = 0;
+        lives = 3;
+        ship = newShip();
+        
+        let scoreStr = localStorage.getItem('asteroids_highscore');
+        if (scoreStr == null) scoreHigh = 0;
+        else scoreHigh = parseInt(scoreStr);
+
+        newLevel();
+        scoreEl.innerText = score;
+        
+        if (animationId) cancelAnimationFrame(animationId);
+        gameLoop();
+    }
+
+    function newLevel() {
+        text = "LEVEL " + (level + 1);
+        textAlpha = 1.0;
+        createAsteroidBelt();
+    }
+
+    function newShip() {
+        return {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            a: 90 / 180 * Math.PI, 
+            r: SHIP_SIZE / 2,
+            blinkNum: Math.ceil(SHIP_INV_DUR / SHIP_BLINK_DUR),
+            blinkTime: Math.ceil(SHIP_BLINK_DUR * FPS),
+            canShoot: true,
+            dead: false,
+            explodeTime: 0,
+            lasers: [],
+            rot: 0,
+            thrusting: false,
+            thrust: { x: 0, y: 0 }
+        };
+    }
+
+    function shootLaser() {
+        if (ship.canShoot && ship.lasers.length < LASER_MAX && !ship.dead) {
+            ship.lasers.push({
+                x: ship.x + 4/3 * ship.r * Math.cos(ship.a),
+                y: ship.y - 4/3 * ship.r * Math.sin(ship.a),
+                xv: LASER_SPD * Math.cos(ship.a) / FPS,
+                yv: -LASER_SPD * Math.sin(ship.a) / FPS,
+                dist: 0,
+                explodeTime: 0
+            });
+        }
+        ship.canShoot = false;
+        setTimeout(() => { ship.canShoot = true; }, 200); // Fire rate limit
+    }
+
+    function createAsteroidBelt() {
+        roids = [];
+        let x, y;
+        for (let i = 0; i < ROID_NUM + level; i++) {
+            do {
+                x = Math.floor(Math.random() * canvas.width);
+                y = Math.floor(Math.random() * canvas.height);
+            } while (distBetweenPoints(ship.x, ship.y, x, y) < ROID_SIZE * 2 + ship.r);
+            roids.push(newAsteroid(x, y, Math.ceil(ROID_SIZE / 2)));
+        }
+    }
+
+    function distBetweenPoints(x1, y1, x2, y2) {
+        return Math.sqrt(Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2));
+    }
+
+    function newAsteroid(x, y, r) {
+        let lvlMult = 1 + 0.1 * level;
+        let roid = {
+            x: x,
+            y: y,
+            xv: Math.random() * ROID_SPD * lvlMult / FPS * (Math.random() < 0.5 ? 1 : -1),
+            yv: Math.random() * ROID_SPD * lvlMult / FPS * (Math.random() < 0.5 ? 1 : -1),
+            a: Math.random() * Math.PI * 2,
+            r: r,
+            offs: [],
+            vert: Math.floor(Math.random() * (ROID_VERT + 1) + ROID_VERT / 2)
+        };
+        for (let i = 0; i < roid.vert; i++) {
+            roid.offs.push(Math.random() * ROID_JAG * 2 + 1 - ROID_JAG);
+        }
+        return roid;
+    }
+
+    function shipExplode() {
+        ship.explodeTime = Math.ceil(SHIP_EXPLODE_DUR * FPS);
+    }
+
+    function gameOver() {
+        ship.dead = true;
+        finalScoreEl.innerText = score;
+        gameOverScreen.classList.remove('hidden');
+    }
+
+    function drawShip(x, y, a, color = "white") {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = SHIP_SIZE / 20;
+        ctx.beginPath();
+        ctx.moveTo( // nose
+            x + 4/3 * ship.r * Math.cos(a),
+            y - 4/3 * ship.r * Math.sin(a)
+        );
+        ctx.lineTo( // rear left
+            x - ship.r * (2/3 * Math.cos(a) + Math.sin(a)),
+            y + ship.r * (2/3 * Math.sin(a) - Math.cos(a))
+        );
+        ctx.lineTo( // rear right
+            x - ship.r * (2/3 * Math.cos(a) - Math.sin(a)),
+            y + ship.r * (2/3 * Math.sin(a) + Math.cos(a))
+        );
+        ctx.closePath();
+        ctx.stroke();
+    }
+
+    function gameLoop() {
+        // Clear screen
+        ctx.fillStyle = "black";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Update Ship State
+        ship.thrusting = (input.thrust && !ship.dead);
+        ship.rot = 0;
+        if(input.left && !ship.dead) ship.rot = TURN_SPEED / 180 * Math.PI / FPS;
+        if(input.right && !ship.dead) ship.rot = -TURN_SPEED / 180 * Math.PI / FPS;
+
+        // Thrust the ship
+        if (ship.thrusting) {
+            ship.thrust.x += SHIP_THRUST * Math.cos(ship.a) / FPS;
+            ship.thrust.y -= SHIP_THRUST * Math.sin(ship.a) / FPS;
+
+            // Draw thruster
+            if(!ship.dead) {
+                ctx.fillStyle = "red";
+                ctx.strokeStyle = "yellow";
+                ctx.lineWidth = SHIP_SIZE / 10;
+                ctx.beginPath();
+                ctx.moveTo( // rear left
+                    ship.x - ship.r * (2/3 * Math.cos(ship.a) + 0.5 * Math.sin(ship.a)),
+                    ship.y + ship.r * (2/3 * Math.sin(ship.a) - 0.5 * Math.cos(ship.a))
+                );
+                ctx.lineTo( // rear centre (behind the ship)
+                    ship.x - ship.r * 5/3 * Math.cos(ship.a),
+                    ship.y + ship.r * 5/3 * Math.sin(ship.a)
+                );
+                ctx.lineTo( // rear right
+                    ship.x - ship.r * (2/3 * Math.cos(ship.a) - 0.5 * Math.sin(ship.a)),
+                    ship.y + ship.r * (2/3 * Math.sin(ship.a) + 0.5 * Math.cos(ship.a))
+                );
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            }
+        } else {
+            ship.thrust.x -= FRICTION * ship.thrust.x / FPS;
+            ship.thrust.y -= FRICTION * ship.thrust.y / FPS;
+        }
+
+        // Draw Ship
+        if (!ship.explodeTime) {
+            if (ship.blinkNum % 2 == 0) {
+                drawShip(ship.x, ship.y, ship.a);
+            }
+
+            if (ship.blinkNum > 0) {
+                ship.blinkTime--;
+                if (ship.blinkTime == 0) {
+                    ship.blinkTime = Math.ceil(SHIP_BLINK_DUR * FPS);
+                    ship.blinkNum--;
+                }
+            }
+        } else {
+            // Draw explosion
+            ctx.fillStyle = "darkred";
+            ctx.beginPath();
+            ctx.arc(ship.x, ship.y, ship.r * 1.7, 0, Math.PI * 2, false);
+            ctx.fill();
+            ctx.fillStyle = "red";
+            ctx.beginPath();
+            ctx.arc(ship.x, ship.y, ship.r * 1.4, 0, Math.PI * 2, false);
+            ctx.fill();
+            ctx.fillStyle = "orange";
+            ctx.beginPath();
+            ctx.arc(ship.x, ship.y, ship.r * 1.1, 0, Math.PI * 2, false);
+            ctx.fill();
+            ctx.fillStyle = "yellow";
+            ctx.beginPath();
+            ctx.arc(ship.x, ship.y, ship.r * 0.8, 0, Math.PI * 2, false);
+            ctx.fill();
+            ctx.fillStyle = "white";
+            ctx.beginPath();
+            ctx.arc(ship.x, ship.y, ship.r * 0.5, 0, Math.PI * 2, false);
+            ctx.fill();
+        }
+
+        // Draw Lasers
+        for (let i = 0; i < ship.lasers.length; i++) {
+            if (ship.lasers[i].explodeTime == 0) {
+                ctx.fillStyle = "salmon";
+                ctx.beginPath();
+                ctx.arc(ship.lasers[i].x, ship.lasers[i].y, SHIP_SIZE / 15, 0, Math.PI * 2, false);
+                ctx.fill();
+            } else {
+                // draw explosion
+                ctx.fillStyle = "orangered";
+                ctx.beginPath();
+                ctx.arc(ship.lasers[i].x, ship.lasers[i].y, ship.r * 0.75, 0, Math.PI * 2, false);
+                ctx.fill();
+                ctx.fillStyle = "salmon";
+                ctx.beginPath();
+                ctx.arc(ship.lasers[i].x, ship.lasers[i].y, ship.r * 0.5, 0, Math.PI * 2, false);
+                ctx.fill();
+                ctx.fillStyle = "pink";
+                ctx.beginPath();
+                ctx.arc(ship.lasers[i].x, ship.lasers[i].y, ship.r * 0.25, 0, Math.PI * 2, false);
+                ctx.fill();
+            }
+        }
+
+        // Draw Asteroids
+        let x, y, r, a, vert, offs;
+        for (let i = 0; i < roids.length; i++) {
+            ctx.strokeStyle = "slategray";
+            ctx.lineWidth = SHIP_SIZE / 20;
+
+            // get the asteroid properties
+            x = roids[i].x;
+            y = roids[i].y;
+            r = roids[i].r;
+            a = roids[i].a;
+            vert = roids[i].vert;
+            offs = roids[i].offs;
+
+            // draw the path
+            ctx.beginPath();
+            for (let j = 0; j < vert; j++) {
+                ctx.lineTo(
+                    x + r * offs[j] * Math.cos(a + j * Math.PI * 2 / vert),
+                    y + r * offs[j] * Math.sin(a + j * Math.PI * 2 / vert)
+                );
+            }
+            ctx.closePath();
+            ctx.stroke();
+        }
+        
+        // Detect laser hits on asteroids
+        let ax, ay, ar, lx, ly;
+        for (let i = roids.length - 1; i >= 0; i--) {
+            ax = roids[i].x;
+            ay = roids[i].y;
+            ar = roids[i].r;
+
+            for (let j = ship.lasers.length - 1; j >= 0; j--) {
+                lx = ship.lasers[j].x;
+                ly = ship.lasers[j].y;
+
+                if (ship.lasers[j].explodeTime == 0 && distBetweenPoints(ax, ay, lx, ly) < ar) {
+                    // destroy asteroid and activate laser explosion
+                    score += 100;
+                    scoreEl.innerText = score;
+                    
+                    ship.lasers[j].explodeTime = Math.ceil(LASER_EXPLODE_DUR * FPS);
+                    
+                    // split the asteroid
+                    if(ar > Math.ceil(SHIP_SIZE / 2)) {
+                        roids.push(newAsteroid(ax, ay, Math.ceil(ar / 2)));
+                        roids.push(newAsteroid(ax, ay, Math.ceil(ar / 2)));
+                    }
+                    roids.splice(i, 1);
+                    break;
+                }
+            }
+        }
+
+        // Move the ship
+        if(!ship.dead) {
+            ship.x += ship.thrust.x;
+            ship.y += ship.thrust.y;
+            ship.a += ship.rot;
+
+            // handle edge of screen
+            if (ship.x < 0 - ship.r) ship.x = canvas.width + ship.r;
+            else if (ship.x > canvas.width + ship.r) ship.x = 0 - ship.r;
+            if (ship.y < 0 - ship.r) ship.y = canvas.height + ship.r;
+            else if (ship.y > canvas.height + ship.r) ship.y = 0 - ship.r;
+        }
+
+        // Move the lasers
+        for (let i = ship.lasers.length - 1; i >= 0; i--) {
+            // check distance travelled
+            if (ship.lasers[i].dist > LASER_DIST * canvas.width) {
+                ship.lasers.splice(i, 1);
+                continue;
+            }
+
+            // handle the explosion
+            if (ship.lasers[i].explodeTime > 0) {
+                ship.lasers[i].explodeTime--;
+
+                // destroy the laser after the duration is up
+                if (ship.lasers[i].explodeTime == 0) {
+                    ship.lasers.splice(i, 1);
+                    continue;
+                }
+            } else {
+                // move the laser
+                ship.lasers[i].x += ship.lasers[i].xv;
+                ship.lasers[i].y += ship.lasers[i].yv;
+
+                // calculate the distance travelled
+                ship.lasers[i].dist += Math.sqrt(Math.pow(ship.lasers[i].xv, 2) + Math.pow(ship.lasers[i].yv, 2));
+            }
+
+            // handle edge of screen
+            if (ship.lasers[i].x < 0) ship.lasers[i].x = canvas.width;
+            else if (ship.lasers[i].x > canvas.width) ship.lasers[i].x = 0;
+            if (ship.lasers[i].y < 0) ship.lasers[i].y = canvas.height;
+            else if (ship.lasers[i].y > canvas.height) ship.lasers[i].y = 0;
+        }
+
+        // Move the asteroids
+        for (let i = 0; i < roids.length; i++) {
+            roids[i].x += roids[i].xv;
+            roids[i].y += roids[i].yv;
+
+            // handle edge of screen
+            if (roids[i].x < 0 - roids[i].r) roids[i].x = canvas.width + roids[i].r;
+            else if (roids[i].x > canvas.width + roids[i].r) roids[i].x = 0 - roids[i].r;
+            if (roids[i].y < 0 - roids[i].r) roids[i].y = canvas.height + roids[i].r;
+            else if (roids[i].y > canvas.height + roids[i].r) roids[i].y = 0 - roids[i].r;
+        }
+
+        // Check for collisions
+        if (ship.blinkNum == 0 && !ship.dead) {
+            for (let i = 0; i < roids.length; i++) {
+                if (distBetweenPoints(ship.x, ship.y, roids[i].x, roids[i].y) < ship.r + roids[i].r) {
+                    shipExplode();
+                    gameOver();
+                    break;
+                }
+            }
+        }
+        
+        // Handle ship explosion
+        if(ship.explodeTime > 0) {
+            ship.explodeTime--;
+            if(ship.explodeTime == 0) {
+                // Game over logic handled above
+            }
+        }
+
+        // Level up
+        if (roids.length == 0) {
+            level++;
+            newLevel();
+        }
+        
+        // Draw Level Text
+        if (textAlpha >= 0) {
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = "rgba(255, 255, 255, " + textAlpha + ")";
+            ctx.font = "small-caps 40px Courier New";
+            ctx.fillText(text, canvas.width / 2, canvas.height * 0.75);
+            textAlpha -= (1.0 / FPS / 2.5); // Fade out over 2.5 seconds
+        }
+
+        animationId = requestAnimationFrame(gameLoop);
+    }
+</script>
+</body>
+</html>
